@@ -17,6 +17,8 @@ fn main() {
     )
     .expect("Failed to create window");
 
+    raytracer::raytrace(&mut buffer);
+    
     while window.is_open() && !window.is_key_down(Key::Escape) {
         for y in 0..HEIGHT {
             for x in 0..WIDTH {
@@ -26,7 +28,7 @@ fn main() {
                     blue: 0.5
                 };
                 // 0x00RRGGBB
-                buffer[y * WIDTH + x] = c.into();
+                // buffer[y * WIDTH + x] = c.into();
             }
         }
 
