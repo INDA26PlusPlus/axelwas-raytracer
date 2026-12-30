@@ -1,4 +1,4 @@
-use std::{ops::{Add, Mul, Sub}};
+use std::ops::{Add, Div, Mul, Sub};
 
 use crate::{HEIGHT, WIDTH};
 
@@ -17,6 +17,19 @@ impl Mul<f64> for Vec3 {
             x: self.x * rhs,
             y: self.y * rhs,
             z: self.z * rhs,
+        }
+    }
+}
+
+
+impl Div<f64> for Vec3 {
+    type Output = Vec3;
+
+    fn div(self, rhs: f64) -> Self::Output {
+        Vec3 {
+            x: self.x / rhs,
+            y: self.y / rhs,
+            z: self.z / rhs,
         }
     }
 }
@@ -79,12 +92,67 @@ struct Plane {
 
 trait Intersect {
     fn intersect(&self, ray: &Ray) -> f64;
+
+    fn normal(&self, point_on: Vec3) -> Vec3;
 }
 
 impl Intersect for Plane {
     fn intersect(&self, ray: &Ray) -> f64 {
         return ((ray.origin - self.point).dot(&self.normal)) / (ray.direction.dot(&self.normal));
     }
+    fn normal(&self, _point_on: Vec3) -> Vec3 {
+        self.normal
+    }
+}
+
+struct Sphere {
+    radius: f64,
+    point: Vec3
+}
+
+impl Intersect for Sphere {
+    fn intersect(&self, ray: &Ray) -> f64 {
+        let co = self.point - ray.origin;
+        let c = co.dot(&co) - self.radius * self.radius;
+        let b = -2.0 * ray.direction.dot(&co);
+        let a = ray.direction.dot(&ray.direction);
+
+        let sq_root = ((b * b) - (4.0 * a * c)) / (2.0 * a);
+        if sq_root < 0.0 {
+            return f64::INFINITY;
+        }
+        let main = (-b) / (2.0 * a);
+
+        let root = sq_root.sqrt();
+
+        let first = main + root;
+        let second = main - root;
+
+        if second < first {
+            if second > 0.0 {
+                return second
+            }
+        }
+
+        if first > 0.0 {
+            return first;
+        }
+
+        f64::INFINITY
+    }
+    fn normal(&self, point_on: Vec3) -> Vec3 {
+        point_on - self.point
+    }
+}
+
+struct SceneObject {
+    shape: Box<dyn Intersect>,
+    color: Color,
+    reflixity: f64
+}
+
+impl SceneObject {
+
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -135,18 +203,21 @@ impl Into<u32> for Color {
 }
 
 
-fn construct() -> Vec<Plane> {
-    vec![Plane {
+fn construct() -> Vec<Box<dyn Intersect>> {
+    vec![Box::new(Plane {
         normal: Vec3 {
             x: 0.0,
             y: 0.0,
             z: 1.0
         },
         point: Vec3 { x: 0.0, y: 0.0, z: 0.0 }
-    }]
+    }), Box::new(Sphere {
+        radius: 1.0,
+        point: Vec3 { x: 10.0, y: 0.0, z: 1.0 }
+    })]
 }
 
-fn do_pixel(world: &Vec<impl Intersect>, camera: Camera, direction: Vec3) -> Color {
+fn do_pixel(world: &Vec<Box<dyn Intersect>>, camera: Camera, direction: Vec3) -> Color {
     let mut min_distance = f64::INFINITY;
     
     for obj in world {
