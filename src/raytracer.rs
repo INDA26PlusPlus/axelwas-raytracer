@@ -375,7 +375,7 @@ pub fn raytrace(buffer: &mut [u32]) {
 
             let mut final_color = BLACK;
 
-            const PASSES: i32 = 100;
+            const PASSES: i32 = 500;
             for _ in 0..PASSES {
                 let color = do_pixel(&world, camera, direction);
                 
