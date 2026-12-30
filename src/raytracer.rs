@@ -209,7 +209,7 @@ impl SceneObject {
 
         let mut return_ray;
         if self.reflexivity > 1.0 {
-            return_ray = (n + Vec3::random_in_sphere(1.0)).normalize();
+            return_ray = (n + Vec3::random_in_sphere(1.0).normalize()).normalize();
         } else {
             let rray = incoming_ray.direction - (n * (incoming_ray.direction.dot(&n))) * 2.0;
             return_ray = rray + Vec3::random_in_sphere(self.reflexivity);
@@ -220,7 +220,7 @@ impl SceneObject {
 
 
         Ray {
-            origin: point_on + (return_ray * 0.1),
+            origin: point_on + (return_ray * 0.01),
             direction: return_ray
         }
     }
