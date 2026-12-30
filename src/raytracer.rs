@@ -77,6 +77,10 @@ impl Vec3 {
         (self.x * self.x + self.y * self.y + self.z * self.z).sqrt()
     }
 
+    fn normalize(self) -> Self {
+        self / self.value()
+    }
+
     fn random_in_sphere(radius: f64) -> Vec3 {
         let mut rng = rand::rng();
         let mut x;
@@ -203,12 +207,21 @@ impl SceneObject {
 
         let n = self.shape.normal(point_on);
 
-        let rray = incoming_ray.direction - (n * (incoming_ray.direction.dot(&n))) * 2.0;
-        let return_ray = rray + Vec3::random_in_sphere(self.reflexivity);
+        let mut return_ray;
+        if self.reflexivity > 1.0 {
+            return_ray = (n + Vec3::random_in_sphere(1.0)).normalize();
+        } else {
+            let rray = incoming_ray.direction - (n * (incoming_ray.direction.dot(&n))) * 2.0;
+            return_ray = rray + Vec3::random_in_sphere(self.reflexivity);
+            return_ray = return_ray / return_ray.value();
+        }
+
+        
+
 
         Ray {
-            origin: point_on,
-            direction: return_ray / return_ray.value()
+            origin: point_on + (return_ray * 0.1),
+            direction: return_ray
         }
     }
     fn from_shape(shape: impl Intersect + 'static, color: Color, reflexivity: f64) -> Self {
@@ -272,17 +285,26 @@ impl Into<u32> for Color {
 
 
 fn construct() -> Vec<SceneObject> {
-    vec![SceneObject::from_shape(Plane {
+    let mut ret = vec![SceneObject::from_shape(Plane {
         normal: Vec3 {
             x: 0.0,
             y: 0.0,
             z: 1.0
         },
         point: Vec3 { x: 0.0, y: 0.0, z: 0.0 }
-    }, Color { red: 0.1, green: 0.1, blue: 0.1 }, 0.01), SceneObject::from_shape(Sphere {
-        radius: 1.0,
-        point: Vec3 { x: 10.0, y: 0.0, z: 1.0 }
-    }, Color { red: 1.0, green: 0.5, blue: 0.5 }, 0.01)]
+    }, Color { red: 0.4, green: 0.4, blue: 0.4 }, 0.1)];
+
+    let mut rng = rand::rng();
+    for _ in 0..10 {
+        ret.push(
+            SceneObject::from_shape(Sphere {
+                radius: rng.random_range(0.1..1.0),
+                point: Vec3 { x: rng.random_range(10.0..20.0), y: rng.random_range(-5.0..5.0), z: rng.random_range(1.0..2.0) }
+            }, Color { red: rng.random_range(0.5..1.0), green: rng.random_range(0.5..1.0), blue: rng.random_range(0.5..1.0) }, rng.random_range(0.01..3.0))
+        );
+    }
+
+    ret
 }
 
 fn find_intersect<'a>(ray: &Ray, world: &'a [SceneObject]) -> Option<(&'a SceneObject, f64)> {
@@ -336,9 +358,12 @@ fn do_pixel(world: &[SceneObject], camera: Camera, direction: Vec3) -> Color {
 // do one round, parent can average
 pub fn raytrace(buffer: &mut [u32]) {
     let world = construct();
+
+    
+
     let camera = Camera {
-        position: UP * 1.0,
-        direction_normalized: Vec3 { x: 1.0, y: 0.0, z: 0.0 },
+        position: UP * 1.1,
+        direction_normalized: Vec3 { x: 1.0, y: 0.0, z: 0.1 } / (1.01_f64).sqrt(),
         width: WIDTH as f64,
         height: HEIGHT as f64,
         fov: std::f64::consts::FRAC_PI_4
@@ -350,7 +375,7 @@ pub fn raytrace(buffer: &mut [u32]) {
 
             let mut final_color = BLACK;
 
-            const PASSES: i32 = 20;
+            const PASSES: i32 = 100;
             for _ in 0..PASSES {
                 let color = do_pixel(&world, camera, direction);
                 
