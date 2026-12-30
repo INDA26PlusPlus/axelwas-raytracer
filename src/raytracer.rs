@@ -1,5 +1,7 @@
 use std::ops::{Add, Div, Mul, Sub};
 
+use rand::RngExt;
+
 use crate::{HEIGHT, WIDTH};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,6 +71,29 @@ impl Vec3 {
             y: self.z * rhs.x - self.x * rhs.z,
             z: self.x * rhs.y - self.y * rhs.x
         }
+    }
+
+    fn value(&self) -> f64 {
+        (self.x * self.x + self.y * self.y + self.z * self.z).sqrt()
+    }
+
+    fn random_in_sphere(radius: f64) -> Vec3 {
+        let mut rng = rand::rng();
+        let mut x;
+        let mut y;
+        let mut z;
+
+        loop {
+            x = rng.random_range(-radius..radius);
+            y = rng.random_range(-radius..radius);
+            z = rng.random_range(-radius..radius);
+
+            if ( Vec3 {x, y, z}.value() < radius) {
+                break;
+            }
+        } 
+
+        Vec3 { x, y, z }
     }
 }
 
@@ -141,18 +166,58 @@ impl Intersect for Sphere {
         f64::INFINITY
     }
     fn normal(&self, point_on: Vec3) -> Vec3 {
-        point_on - self.point
+        let normal = point_on - self.point;
+        normal / normal.value() // size 1 
     }
 }
 
 struct SceneObject {
     shape: Box<dyn Intersect>,
     color: Color,
-    reflixity: f64
+    reflexivity: f64
+}
+
+impl Intersect for SceneObject {
+    fn intersect(&self, ray: &Ray) -> f64 {
+        self.shape.intersect(ray)
+    }
+
+    fn normal(&self, point_on: Vec3) -> Vec3 {
+        self.shape.normal(point_on)
+    }
 }
 
 impl SceneObject {
+    fn bounce(&self, color: &mut Color, incoming_ray: Ray) -> Ray {
 
+        let d = self.shape.intersect(&incoming_ray);
+        if !d.is_finite() { panic!(); }
+        let point_on = incoming_ray.origin + incoming_ray.direction * d;
+
+        let new_color = Color {
+            red: color.red * self.color.red,
+            green: color.green * self.color.green,
+            blue: color.blue * self.color.blue
+        };
+        *color = new_color;
+
+        let n = self.shape.normal(point_on);
+
+        let rray = incoming_ray.direction - (n * (incoming_ray.direction.dot(&n))) * 2.0;
+        let return_ray = rray + Vec3::random_in_sphere(self.reflexivity);
+
+        Ray {
+            origin: point_on,
+            direction: return_ray / return_ray.value()
+        }
+    }
+    fn from_shape(shape: impl Intersect + 'static, color: Color, reflexivity: f64) -> Self {
+        Self {
+            shape: Box::new(shape),
+            color,
+            reflexivity
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -192,6 +257,9 @@ pub struct Color {
     pub blue: f64
 }
 
+const WHITE: Color = Color { red: 1.0, green: 1.0, blue: 1.0 };
+const BLACK: Color = Color { red: 0.0, green: 0.0, blue: 0.0 };
+
 impl Into<u32> for Color {
     fn into(self) -> u32 {
         let r = (self.red * 255.0) as u32;
@@ -203,43 +271,66 @@ impl Into<u32> for Color {
 }
 
 
-fn construct() -> Vec<Box<dyn Intersect>> {
-    vec![Box::new(Plane {
+fn construct() -> Vec<SceneObject> {
+    vec![SceneObject::from_shape(Plane {
         normal: Vec3 {
             x: 0.0,
             y: 0.0,
             z: 1.0
         },
         point: Vec3 { x: 0.0, y: 0.0, z: 0.0 }
-    }), Box::new(Sphere {
+    }, Color { red: 0.1, green: 0.1, blue: 0.1 }, 0.01), SceneObject::from_shape(Sphere {
         radius: 1.0,
         point: Vec3 { x: 10.0, y: 0.0, z: 1.0 }
-    })]
+    }, Color { red: 1.0, green: 0.5, blue: 0.5 }, 0.01)]
 }
 
-fn do_pixel(world: &Vec<Box<dyn Intersect>>, camera: Camera, direction: Vec3) -> Color {
+fn find_intersect<'a>(ray: &Ray, world: &'a [SceneObject]) -> Option<(&'a SceneObject, f64)> {
     let mut min_distance = f64::INFINITY;
+    let mut ret_obj = None;
     
     for obj in world {
-        let distance = obj.intersect(&Ray {
-            origin: camera.position,
-            direction
-        });
+        let distance = obj.intersect(ray);
 
         if distance < 0.0 {
             continue;
         }
 
-        min_distance = f64::min(min_distance, distance);
+        if min_distance > distance {
+            min_distance = distance;
+            ret_obj = Some(obj);
+        }
     }
 
-    if min_distance.is_infinite() {
-        return Color { red: 0.8, green: 0.8, blue: 1.0 }
+    if let Some(r) = ret_obj {
+        return Some((r, min_distance));
     }
 
-    let bright = f64::min(0.5, 1.0 / min_distance) / 0.5; 
+    None
+}
 
-    Color { red: bright, green: bright, blue: bright }
+fn do_pixel(world: &[SceneObject], camera: Camera, direction: Vec3) -> Color {
+
+
+    let mut color = Color { red: 0.9, green: 0.9, blue: 1.0 };
+
+    let mut current_ray = Ray {
+        origin: camera.position,
+        direction
+    };
+
+    for _ in 0..5 {
+        let result = find_intersect(&current_ray, world);
+        let result = match result {
+            None => continue,
+            Some(s) => s
+        };
+
+        let s = result.0.bounce(&mut color, current_ray);
+        current_ray = s;
+    }
+    
+    return color;
 }
 
 // do one round, parent can average
@@ -256,9 +347,19 @@ pub fn raytrace(buffer: &mut [u32]) {
     for x in 0..WIDTH {
         for y in 0..HEIGHT {
             let direction = camera.ray_for_pixel(x as f64, y as f64);
-            let color = do_pixel(&world, camera, direction);
 
-            buffer[y * WIDTH + x] = color.into();
+            let mut final_color = BLACK;
+
+            const PASSES: i32 = 20;
+            for _ in 0..PASSES {
+                let color = do_pixel(&world, camera, direction);
+                
+                final_color.blue += color.blue / PASSES as f64;
+                final_color.red += color.red / PASSES as f64;
+                final_color.green += color.green / PASSES as f64;
+            }
+
+            buffer[y * WIDTH + x] = final_color.into();
 
         }
     }

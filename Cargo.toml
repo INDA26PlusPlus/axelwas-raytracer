@@ -5,4 +5,7 @@ edition = "2024"
 
 [dependencies]
 minifb = "0.29.1"
+rand = "0.10.5"
 
+[profile.release]
+debug = true

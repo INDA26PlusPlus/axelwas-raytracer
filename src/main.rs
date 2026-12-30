@@ -1,3 +1,5 @@
+use std::{thread, time::Duration};
+
 use minifb::{Key, Window, WindowOptions};
 
 mod raytracer;
@@ -31,6 +33,8 @@ fn main() {
                 // buffer[y * WIDTH + x] = c.into();
             }
         }
+
+        thread::sleep(Duration::from_millis(1));
 
         window
             .update_with_buffer(&buffer, WIDTH, HEIGHT)
